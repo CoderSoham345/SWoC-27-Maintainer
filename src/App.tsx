@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Shield,
   GitPullRequest,
@@ -12,29 +12,18 @@ import {
   CheckCircle2,
   Copy,
   Check,
-  Terminal,
   FolderTree,
   ExternalLink,
   Sparkles,
   Download,
   RefreshCw,
-  Play,
-  Lock,
-  Unlock,
   Info,
-  FileText,
   ChevronRight,
   Plus,
-  Minus,
-  Layers,
-  Activity,
-  Cpu,
   Search,
   CheckSquare,
   Square,
   X,
-  Sliders,
-  HelpCircle,
   FilePlus,
   FileEdit,
   Trash2,
@@ -47,11 +36,8 @@ import {
   Award,
   Bookmark,
   Compass,
-  BookOpen,
   Menu,
   ArrowRight,
-  Clock,
-  Tag,
   CheckCircle,
   Home
 } from 'lucide-react';
@@ -191,7 +177,10 @@ export default function App() {
   type WorkspaceMode = 'overview' | 'projects' | 'mentors' | 'tracker' | 'auditor';
   const [inWelcome, setInWelcome] = useState<boolean>(true);
   const [activeMode, setActiveMode] = useState<WorkspaceMode>('overview');
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => window.matchMedia('(min-width: 1024px)').matches);
+  const closeMobileSidebar = () => {
+    if (window.matchMedia('(max-width: 1023px)').matches) setSidebarOpen(false);
+  };
 
   // Auditor Pipeline & Tab state
   const [activeStage, setActiveStage] = useState<number>(1);
@@ -209,15 +198,9 @@ export default function App() {
   const [repoInput, setRepoInput] = useState<string>('CoderSoham345/Mumbai_commute-disruption');
   const [patToken, setPatToken] = useState<string>('');
   const [loadingRepo, setLoadingRepo] = useState<boolean>(false);
+  const repoRequestVersion = useRef(0);
   const [repoError, setRepoError] = useState<string | null>(null);
-  const [fetchedIssues, setFetchedIssues] = useState<any[]>([]);
   const [fetchedPrs, setFetchedPrs] = useState<any[]>([]);
-
-  // Instant Sidebar Input state
-  const [sidebarInputVal, setSidebarInputVal] = useState<string>('');
-  const [sidebarRepoList, setSidebarRepoList] = useState<any[]>([]);
-  const [sidebarLoading, setSidebarLoading] = useState<boolean>(false);
-  const [sidebarInputError, setSidebarInputError] = useState<string | null>(null);
 
   // Repo Picker Modal state
   const [connectStep, setConnectStep] = useState<'input' | 'picking'>('input');
@@ -263,6 +246,14 @@ export default function App() {
     }
   });
 
+  const openProjectRepository = (repo: string) => {
+    setRepoInput(repo);
+    setActiveStage(1);
+    setLeftTab('diff');
+    setActiveMode('auditor');
+    void fetchRepoData(repo, patToken);
+  };
+
   useEffect(() => {
     localStorage.setItem('swoc_helper_bookmarks', JSON.stringify(bookmarkedProjects));
   }, [bookmarkedProjects]);
@@ -285,11 +276,20 @@ export default function App() {
   const [issueNumber, setIssueNumber] = useState<string>('42');
   const [issueTitle, setIssueTitle] = useState<string>('Add real-time commute notification webhook & alerts synchronization');
   const [selectedLabel, setSelectedLabel] = useState<string>('level 2');
-  const [isClaimed, setIsClaimed] = useState<boolean>(true);
 
   // Modals & Notifications
   const [showPrModal, setShowPrModal] = useState<boolean>(false);
   const [showConnectModal, setShowConnectModal] = useState<boolean>(false);
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (showPrModal) setShowPrModal(false);
+      else if (showConnectModal) setShowConnectModal(false);
+      else if (sidebarOpen && window.matchMedia('(max-width: 1023px)').matches) setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [showPrModal, showConnectModal, sidebarOpen]);
   const [copiedType, setCopiedType] = useState<string | null>(null);
 
   // Explainability drawers state
@@ -311,7 +311,17 @@ export default function App() {
 
   const fetchRepoData = async (targetRepoString: string, token: string) => {
     const parsed = parseGitHubInput(targetRepoString);
-    if (!parsed) return;
+    if (!parsed) {
+      setRepoError('Enter a valid GitHub repository as owner/repo or a GitHub URL.');
+      return;
+    }
+    const requestVersion = ++repoRequestVersion.current;
+    setConnectedRepo(null);
+    setFetchedPrs([]);
+    setDiffContent('');
+    setIssueNumber('');
+    setIssueTitle('');
+    setIssueInput('');
     setLoadingRepo(true);
     setRepoError(null);
     try {
@@ -341,8 +351,8 @@ export default function App() {
       const prsData = prsRes.ok ? await prsRes.json() : [];
       const prsList = Array.isArray(prsData) ? prsData : [];
 
+      if (requestVersion !== repoRequestVersion.current) return;
       setConnectedRepo(`${parsed.owner}/${parsed.repo}`);
-      setFetchedIssues(cleanIssues);
       setFetchedPrs(prsList);
       setDiffContent('');
 
@@ -368,6 +378,7 @@ export default function App() {
         const diffRes = await fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}/pulls/${firstPr.number}`, { headers: diffHeaders });
         if (diffRes.ok) {
           const diffText = await diffRes.text();
+          if (requestVersion !== repoRequestVersion.current) return;
           setDiffContent(diffText);
           setIssueNumber(String(firstPr.number));
           setIssueTitle(firstPr.title);
@@ -375,10 +386,12 @@ export default function App() {
         }
       }
 
+      if (requestVersion !== repoRequestVersion.current) return;
       setLoadingRepo(false);
       setShowConnectModal(false);
       setConnectStep('input');
     } catch (err: any) {
+      if (requestVersion !== repoRequestVersion.current) return;
       setLoadingRepo(false);
       setRepoError(err.message || "Failed to connect to GitHub repository.");
     }
@@ -448,49 +461,6 @@ export default function App() {
     }
   };
 
-  // Instant Sidebar Input handler
-  const handleSidebarSubmit = async () => {
-    const val = sidebarInputVal.trim();
-    if (!val) return;
-    setSidebarInputError(null);
-
-    // If input has no slash and no http/github URL -> username handle
-    if (!val.includes('/') && !val.includes('github.com')) {
-      const handle = val.replace(/^@/, '');
-      setSidebarLoading(true);
-      try {
-        const headers: Record<string, string> = { 'Accept': 'application/vnd.github.v3+json' };
-        if (patToken.trim()) headers['Authorization'] = `Bearer ${patToken.trim()}`;
-        let res = await fetch(`https://api.github.com/users/${handle}/repos?sort=updated&per_page=10`, { headers });
-        if (res.status === 404) {
-          res = await fetch(`https://api.github.com/orgs/${handle}/repos?sort=updated&per_page=10`, { headers });
-        }
-        if (!res.ok) {
-          throw new Error("GitHub user/org not found or rate limited.");
-        }
-        const data = await res.json();
-        setSidebarRepoList(Array.isArray(data) ? data : []);
-        setSidebarLoading(false);
-      } catch (err: any) {
-        setSidebarLoading(false);
-        setSidebarInputError(err.message || "Failed to fetch user repositories.");
-      }
-    } else {
-      // owner/repo or URL
-      const parsed = parseGitHubInput(val);
-      if (!parsed) {
-        setSidebarInputError("Invalid owner/repo format.");
-        return;
-      }
-      setSidebarLoading(true);
-      setSidebarRepoList([]);
-      await fetchRepoData(val, patToken);
-      setSidebarLoading(false);
-      setActiveMode('auditor');
-      setSidebarInputVal('');
-    }
-  };
-
   const filteredUserRepos = useMemo(() => {
     if (!repoSearchQuery.trim()) return userRepos;
     const q = repoSearchQuery.toLowerCase();
@@ -505,6 +475,8 @@ export default function App() {
     const parsed = parseGitHubInput(connectedRepo || repoInput);
     if (!parsed) return;
     setLoadingRepo(true);
+    setRepoError(null);
+    setDiffContent('');
     try {
       const headers: Record<string, string> = {
         'Accept': 'application/vnd.github.diff'
@@ -524,7 +496,7 @@ export default function App() {
       setLoadingRepo(false);
     } catch (err: any) {
       setLoadingRepo(false);
-      alert(`Error loading PR diff: ${err.message}`);
+      setRepoError(`Could not load this pull request. ${err.message || 'Please try again.'}`);
     }
   };
 
@@ -811,7 +783,6 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
     setIssueNumber('42');
     setIssueTitle('Add real-time commute notification webhook & alerts synchronization');
     setSelectedLabel('level 2');
-    setIsClaimed(true);
   };
 
   const jumpToLine = (lineNum?: number) => {
@@ -822,6 +793,16 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
     setHighlightedLine(lineNum);
     setTimeout(() => setHighlightedLine(null), 3000);
   };
+
+  const visibleProjects = SWOC_PROJECTS.filter(p => {
+    const query = projectSearch.trim().toLowerCase();
+    return [p.name, p.fullName, p.description, p.maintainer].some(value => value.toLowerCase().includes(query)) &&
+      (selectedSkill === 'All' || p.tech.includes(selectedSkill));
+  });
+  const visibleMentors = SWOC_MENTORS.filter(m => {
+    const query = mentorSearch.trim().toLowerCase();
+    return [m.name, ...m.tech].some(value => value.toLowerCase().includes(query));
+  });
 
   // If inWelcome is true, render Full-Screen Welcome / Mode Selector Screen
   if (inWelcome) {
@@ -898,7 +879,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
         </div>
 
         {/* Split-Screen Dual Layout */}
-        <div className="max-w-5xl w-full grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10 border border-white/10 rounded-3xl bg-slate-950/70 backdrop-blur-2xl shadow-2xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-white/10">
+        <div className="max-w-5xl w-full min-w-0 grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10 border border-white/10 rounded-3xl bg-slate-950/70 backdrop-blur-2xl shadow-2xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-white/10 [&>div]:min-w-0 [overflow-wrap:anywhere]">
           
           {/* Left Half — Plan Your SWoC */}
           <div className="p-8 lg:p-10 flex flex-col justify-between group hover:bg-slate-900/40 transition-all duration-300 relative">
@@ -935,7 +916,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
 
             <div className="pt-8 relative z-10">
               <button
-                onClick={() => { setInWelcome(false); setActiveMode('overview'); }}
+                onClick={() => { setInWelcome(false); setSidebarOpen(true); setActiveMode('overview'); }}
                 className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/30 border border-white/20 transition flex items-center justify-center gap-2 group-hover:shadow-emerald-500/50"
               >
                 <span>Open SWoC Helper</span>
@@ -979,7 +960,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
 
             <div className="pt-8 relative z-10">
               <button
-                onClick={() => { setInWelcome(false); setActiveMode('auditor'); }}
+                onClick={() => { setInWelcome(false); setSidebarOpen(true); setActiveMode('auditor'); }}
                 className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-violet-600 via-indigo-600 to-purple-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-violet-600/30 border border-white/20 transition flex items-center justify-center gap-2 group-hover:shadow-violet-500/50"
               >
                 <span>Audit Your Repo</span>
@@ -1005,48 +986,47 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
       <div className="absolute top-0 left-1/4 w-[600px] h-[350px] bg-violet-600/10 rounded-full blur-[140px] pointer-events-none" />
       <div className="absolute top-1/3 right-10 w-[500px] h-[300px] bg-cyan-600/10 rounded-full blur-[140px] pointer-events-none" />
 
-      {/* --- Collapsible Left Sidebar (Vibrant Gradient Styling) --- */}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#16132d] via-[#101226] to-[#0b0d1b] backdrop-blur-2xl border-r border-white/15 flex flex-col transition-transform duration-300 lg:translate-x-0 ${
+      {/* --- Collapsible Left Sidebar (Desktop visible by default, Mobile drawer) --- */}
+      {sidebarOpen && <button aria-label="Close navigation drawer" onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-45 bg-black/50 lg:hidden" />}
+      <aside inert={!sidebarOpen} className={`fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw] bg-slate-950/95 backdrop-blur-2xl border-r border-white/10 flex flex-col transition-transform duration-300 ${
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
-        {/* Brand Header */}
-        <div className="px-6 pt-5 pb-4 border-b border-white/10 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-500/25 border border-white/20">
-                <Shield className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <div className="font-bold text-sm tracking-tight text-white leading-tight">
-                  SWoC Season 7
-                </div>
-                <div className="text-xs font-medium text-violet-300">
-                  Helper & Guide
-                </div>
-              </div>
+        {/* Brand Header with Home button */}
+        <div className="h-16 border-b border-white/10 px-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-500/25 border border-white/20">
+              <Shield className="w-5 h-5 text-white" />
             </div>
-            {/* Close button only on mobile */}
+            <div>
+              <div className="font-bold text-sm tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent leading-tight">
+                SWoC Season 7
+              </div>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                Helper & Guide
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setInWelcome(true)}
+              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[10px] font-medium border border-white/10 transition flex items-center gap-1"
+              title="Return to Welcome / Mode Selector Screen"
+            >
+              <Home className="w-3 h-3 text-cyan-400" />
+              <span>← Home</span>
+            </button>
             <button
               onClick={() => setSidebarOpen(false)}
-              className="lg:hidden text-slate-400 hover:text-white"
+              className="text-slate-400 hover:text-white"
+              aria-label="Close sidebar"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
-
-          {/* Clean Full-Width Subtle Pill Button for Home */}
-          <button
-            onClick={() => setInWelcome(true)}
-            className="w-full py-1.5 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium border border-white/10 transition flex items-center justify-center gap-1.5 shadow-sm"
-            title="Return to Welcome / Mode Selector Screen"
-          >
-            <Home className="w-3.5 h-3.5 text-cyan-400" />
-            <span>← Home / Mode Selector</span>
-          </button>
         </div>
 
         {/* Sidebar Nav (Two Clear Sections) */}
-        <div className="flex-1 overflow-y-auto px-4 py-5 space-y-7">
+        <div className="flex-1 overflow-y-auto px-4 py-6 space-y-8">
           
           {/* Section 1: PLAN YOUR SWOC */}
           <div className="space-y-2">
@@ -1065,26 +1045,19 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                 return (
                   <button
                     key={item.id}
-                    onClick={() => { setActiveMode(item.id as WorkspaceMode); setSidebarOpen(false); }}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition relative group ${
+                    onClick={() => { setActiveMode(item.id as WorkspaceMode); closeMobileSidebar(); }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition ${
                       isActive
-                        ? 'bg-gradient-to-r from-violet-500/25 to-cyan-500/15 border border-violet-400/40 text-white shadow-md shadow-violet-500/10'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+                        ? 'bg-gradient-to-r from-violet-600/25 to-indigo-600/20 text-violet-200 border border-violet-500/40 shadow-md shadow-violet-500/10'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
                     }`}
                   >
-                    {isActive && (
-                      <div className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-violet-400 rounded-r" />
-                    )}
-                    <div className="flex items-center gap-2.5 pl-1">
-                      <Icon className={`w-4 h-4 ${isActive ? 'text-violet-300' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                    <div className="flex items-center gap-2.5">
+                      <Icon className={`w-4 h-4 ${isActive ? 'text-violet-400' : 'text-slate-400'}`} />
                       <span>{item.label}</span>
                     </div>
                     {item.badge && (
-                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                        item.badge === '193' ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30' :
-                        item.badge.includes('/') ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' :
-                        'bg-violet-500/10 text-violet-300 border-violet-500/30'
-                      }`}>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-900 border border-white/10 text-slate-300">
                         {item.badge}
                       </span>
                     )}
@@ -1099,86 +1072,27 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
             <div className="px-3 text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-400">
               Explore Your Repo
             </div>
-
-            {/* Instant GitHub Username / Repo Box */}
-            <div className="px-2 py-2 bg-slate-900/80 border border-white/10 rounded-xl space-y-2">
-              <div className="relative flex items-center">
-                <input
-                  type="text"
-                  value={sidebarInputVal}
-                  onChange={(e) => setSidebarInputVal(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSidebarSubmit(); }}
-                  placeholder="Enter GitHub username or repo"
-                  className="w-full bg-slate-950 border border-white/10 rounded-lg pl-3 pr-12 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500"
-                />
-                <button
-                  onClick={handleSidebarSubmit}
-                  disabled={sidebarLoading}
-                  className="absolute right-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-[11px] font-semibold transition flex items-center gap-1 shadow-sm disabled:opacity-50"
-                >
-                  {sidebarLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <span>Go →</span>}
-                </button>
-              </div>
-
-              <div className="text-[10px] text-slate-400 px-0.5 leading-tight">
-                Type any GitHub username to browse repos, or paste owner/repo.
-              </div>
-
-              {sidebarInputError && (
-                <div className="text-[10px] text-rose-400 font-medium px-0.5">
-                  {sidebarInputError}
-                </div>
-              )}
-
-              {/* Compact fetched user repos list */}
-              {sidebarRepoList.length > 0 && (
-                <div className="max-h-40 overflow-y-auto space-y-1 pt-1 border-t border-white/10">
-                  <div className="text-[10px] font-mono text-cyan-300 font-medium pb-1">Select repository:</div>
-                  {sidebarRepoList.map((repo: any) => (
-                    <button
-                      key={repo.id}
-                      onClick={async () => {
-                        setConnectedRepo(repo.full_name);
-                        setRepoInput(repo.full_name);
-                        setSidebarRepoList([]);
-                        setSidebarInputVal('');
-                        await fetchRepoData(repo.full_name, patToken);
-                        setActiveMode('auditor');
-                      }}
-                      className="w-full text-left px-2 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-[11px] font-mono text-slate-200 flex items-center justify-between group transition truncate"
-                    >
-                      <span className="truncate pr-2">{repo.name}</span>
-                      <span className="text-[10px] text-cyan-400 group-hover:underline shrink-0">Open →</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1 pt-1">
+            <div className="space-y-1">
               <button
-                onClick={() => { setActiveMode('auditor'); setSidebarOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition relative group ${
+                onClick={() => { setActiveMode('auditor'); closeMobileSidebar(); }}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition ${
                   activeMode === 'auditor'
-                    ? 'bg-gradient-to-r from-cyan-500/25 to-indigo-500/15 border border-cyan-400/40 text-white shadow-md shadow-cyan-500/10'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+                    ? 'bg-gradient-to-r from-cyan-600/25 to-indigo-600/20 text-cyan-200 border border-cyan-500/40 shadow-md shadow-cyan-500/10'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
                 }`}
               >
-                {activeMode === 'auditor' && (
-                  <div className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-cyan-400 rounded-r" />
-                )}
-                <div className="flex items-center gap-2.5 pl-1">
-                  <FileCode className={`w-4 h-4 ${activeMode === 'auditor' ? 'text-cyan-300' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                <div className="flex items-center gap-2.5">
+                  <FileCode className={`w-4 h-4 ${activeMode === 'auditor' ? 'text-cyan-400' : 'text-slate-400'}`} />
                   <span>PR Diff Auditor</span>
                 </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
                   Live
                 </span>
               </button>
 
               <button
-                onClick={() => { setActiveMode('auditor'); setShowConnectModal(true); setSidebarOpen(false); }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-slate-200 hover:bg-white/5 transition"
+                onClick={() => { setActiveMode('auditor'); setShowConnectModal(true); closeMobileSidebar(); }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 transition"
               >
                 <div className="flex items-center gap-2.5 truncate">
                   <GitBranch className="w-4 h-4 text-slate-400" />
@@ -1192,7 +1106,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
         </div>
 
         {/* Sidebar Footer: GitHub API Connection Indicator */}
-        <div className="p-4 border-t border-white/10 bg-black/40 space-y-3">
+        <div className="p-4 border-t border-white/10 bg-slate-950/60 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className={`w-2 h-2 rounded-full ${patToken.trim() ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
@@ -1202,7 +1116,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
             </div>
           </div>
           <button
-            onClick={() => { setShowConnectModal(true); setSidebarOpen(false); }}
+            onClick={() => { setShowConnectModal(true); closeMobileSidebar(); }}
             className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-slate-300 border border-white/10 transition text-center"
           >
             Configure Optional PAT
@@ -1211,20 +1125,21 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
       </aside>
 
       {/* --- Main Content Area (offset by sidebar on desktop) --- */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-300 ${sidebarOpen ? 'lg:pl-64' : ''}`}>
         
         {/* --- Top Navbar --- */}
-        <header className="h-16 border-b border-white/10 bg-slate-950/80 backdrop-blur-xl px-6 flex items-center justify-between sticky top-0 z-40">
+        <header className="min-h-16 border-b border-white/10 bg-slate-950/80 backdrop-blur-xl px-3 sm:px-6 py-2 flex flex-wrap gap-2 items-center justify-between sticky top-0 z-40">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg bg-slate-900 text-slate-300 hover:text-white border border-white/10"
+              className={`${sidebarOpen ? 'lg:hidden' : ''} p-2 rounded-lg bg-slate-900 text-slate-300 hover:text-white border border-white/10`}
+              aria-label="Open sidebar"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-base md:text-lg tracking-tight text-white capitalize">
+                <span className="font-bold text-base md:text-lg tracking-tight text-white capitalize" title="SWoC Season 7 Helper & Guide">
                   {activeMode === 'overview' && 'SWoC Season 7 · Season Overview & Timeline'}
                   {activeMode === 'projects' && 'SWoC Season 7 · Project Availability Directory'}
                   {activeMode === 'mentors' && 'SWoC Season 7 · Mentor & Admin Roster'}
@@ -1232,7 +1147,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                   {activeMode === 'auditor' && 'Explore & Audit Your Repo (PR Diff Auditor)'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 hidden sm:block">Winter 2026–27 Official Command Center</p>
+              <p className="text-xs text-slate-400 hidden sm:block">SWoC Season 7 Helper & Guide</p>
             </div>
           </div>
 
@@ -1267,6 +1182,17 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
             )}
           </div>
         </header>
+        {activeMode === 'auditor' && loadingRepo && (
+          <div role="status" className="mx-4 mt-4 flex items-center gap-2 rounded-xl border border-cyan-400/20 bg-slate-900/70 p-3 text-xs text-cyan-300">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading repository data…
+          </div>
+        )}
+        {activeMode === 'auditor' && repoError && !showConnectModal && (
+          <div role="alert" className="mx-4 mt-4 rounded-xl border border-rose-500/30 bg-rose-950/40 p-3 text-xs text-rose-300">
+            {repoError}
+            <button onClick={() => setShowConnectModal(true)} className="ml-3 underline">Check repository settings</button>
+          </div>
+        )}
 
         {/* ========================================================= */}
         {/* MODE 1: PLAN YOUR SWOC VIEWS (With Shining Glassmorphism)   */}
@@ -1453,12 +1379,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
 
             {/* Project Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {SWOC_PROJECTS
-                .filter(p => {
-                  const matchSearch = p.name.toLowerCase().includes(projectSearch.toLowerCase()) || p.description.toLowerCase().includes(projectSearch.toLowerCase()) || p.maintainer.toLowerCase().includes(projectSearch.toLowerCase());
-                  const matchSkill = selectedSkill === 'All' || p.tech.includes(selectedSkill);
-                  return matchSearch && matchSkill;
-                })
+              {visibleProjects
                 .map((proj) => {
                   const isBookmarked = bookmarkedProjects.includes(proj.id);
                   return (
@@ -1482,6 +1403,8 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                               isBookmarked ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-slate-800 border-white/5 text-slate-400 hover:text-white'
                             }`}
                             title="Bookmark project"
+                            aria-label={`${isBookmarked ? 'Remove bookmark for' : 'Bookmark'} ${proj.name}`}
+                            aria-pressed={isBookmarked}
                           >
                             <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-amber-400' : ''}`} />
                           </button>
@@ -1506,11 +1429,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
 
                         {/* One-Click Bridge to Mode 2 */}
                         <button
-                          onClick={() => {
-                            setRepoInput(proj.fullName);
-                            fetchRepoData(proj.fullName, patToken);
-                            setActiveMode('auditor');
-                          }}
+                          onClick={() => openProjectRepository(proj.fullName)}
                           className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 hover:from-violet-500 hover:to-cyan-500 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
                         >
                           <span>Audit / Explore Repo</span>
@@ -1521,6 +1440,12 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                   );
                 })}
             </div>
+            {visibleProjects.length === 0 && (
+              <div role="status" className="rounded-2xl border border-white/10 bg-slate-900/60 p-6 text-sm text-slate-300">
+                No projects match your filters.
+                <button onClick={() => { setProjectSearch(''); setSelectedSkill('All'); }} className="ml-3 text-cyan-300 hover:text-white">Reset filters</button>
+              </div>
+            )}
 
           </div>
         )}
@@ -1548,8 +1473,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {SWOC_MENTORS
-                .filter(m => m.name.toLowerCase().includes(mentorSearch.toLowerCase()) || m.tech.some(t => t.toLowerCase().includes(mentorSearch.toLowerCase())))
+              {visibleMentors
                 .map((mentor) => {
                   const isShortlisted = bookmarkedMentors.includes(mentor.id);
                   return (
@@ -1577,6 +1501,8 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                               isShortlisted ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-slate-800 border-white/5 text-slate-400 hover:text-white'
                             }`}
                             title="Shortlist mentor"
+                            aria-label={`${isShortlisted ? 'Remove shortlist for' : 'Shortlist'} ${mentor.name}`}
+                            aria-pressed={isShortlisted}
                           >
                             <Bookmark className={`w-4 h-4 ${isShortlisted ? 'fill-amber-400' : ''}`} />
                           </button>
@@ -1611,6 +1537,12 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                   );
                 })}
             </div>
+            {visibleMentors.length === 0 && (
+              <div role="status" className="rounded-2xl border border-white/10 bg-slate-900/60 p-6 text-sm text-slate-300">
+                No mentors match your search.
+                <button onClick={() => setMentorSearch('')} className="ml-3 text-cyan-300 hover:text-white">Reset filters</button>
+              </div>
+            )}
 
           </div>
         )}
@@ -1706,7 +1638,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                 {trackerItems.map((item) => (
                   <div key={item.id} className="bg-slate-950/60 border border-white/10 rounded-xl p-4 flex items-center justify-between hover:border-white/20 transition">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                      <div className={`w-8 h-8 rounded-lg border flex items-center justify-center ${item.merged ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400' : 'bg-amber-500/20 border-amber-500/30 text-amber-400'}`}>
                         <CheckCircle className="w-4 h-4" />
                       </div>
                       <div>
@@ -1715,7 +1647,13 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                       </div>
                     </div>
                     <div className="flex items-center gap-4">
-                      <span className="text-xs font-mono font-bold text-emerald-400">+{item.pts} pts</span>
+                      <span className="text-xs font-mono font-bold text-emerald-400">{item.merged ? `+${item.pts} pts` : 'Draft'}</span>
+                      <button
+                        onClick={() => setTrackerItems(prev => prev.map(t => t.id === item.id ? {...t, merged: !t.merged} : t))}
+                        className="text-[11px] text-slate-300 hover:text-white border border-white/10 rounded-lg px-2 py-1"
+                      >
+                        {item.merged ? 'Mark unmerged' : 'Mark merged'}
+                      </button>
                       <button
                         onClick={() => setTrackerItems(prev => prev.filter(t => t.id !== item.id))}
                         className="text-slate-500 hover:text-rose-400 transition"
@@ -1736,7 +1674,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
         {/* ========================================================= */}
 
         {activeMode === 'auditor' && (
-          <div className="flex-1 flex flex-col">
+          <div className="flex-1 flex flex-col pb-28">
             
             {/* Slim Horizontal 3-Stage Connected Pipeline */}
             <div className="bg-slate-950/50 border-b border-white/10 px-6 py-3">
@@ -2378,6 +2316,22 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                     <p className="text-xs text-slate-300 leading-relaxed mb-2">
                       {estimatedLevel.description}
                     </p>
+                    <button
+                      disabled={!connectedRepo || !diffContent.trim() || estimatedLevel.level === 'N/A'}
+                      onClick={() => {
+                        const trail = estimatedLevel.level;
+                        if (!connectedRepo || (trail !== 'Base Camp' && trail !== 'The Ascent' && trail !== 'Summit Push')) return;
+                        const title = issueTitle.trim() || 'Pull request draft';
+                        const pts = trail === 'Base Camp' ? 20 : trail === 'The Ascent' ? 30 : 40;
+                        setTrackerItems(prev => prev.some(t => t.repo === connectedRepo && t.title === title && t.trail === trail)
+                          ? prev : [...prev, {id: `t-${Date.now()}`, title, repo: connectedRepo, trail, pts, merged: false}]);
+                        setActiveMode('tracker');
+                        window.scrollTo({top: 0, behavior: 'smooth'});
+                      }}
+                      className="mb-3 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white"
+                    >
+                      Add draft to tracker
+                    </button>
                     <div className="text-[11px] text-slate-400 flex items-center justify-between pt-2 border-t border-white/5">
                       <span>Rule check: {parsedDiffData.fileCount} files, {parsedDiffData.totalAdditions + parsedDiffData.totalDeletions} lines delta</span>
                       <span className="text-violet-400 font-medium">Auto-calculated</span>
@@ -2395,7 +2349,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
 
       {/* --- Bottom Docked Bar — Ready PR Spec Preview --- */}
       {activeMode === 'auditor' && (
-        <footer className="fixed bottom-0 left-0 lg:left-64 right-0 bg-slate-950/90 backdrop-blur-2xl border-t border-white/10 py-3 px-6 z-30 shadow-2xl">
+        <footer className={`fixed bottom-0 left-0 right-0 bg-slate-950/90 backdrop-blur-2xl border-t border-white/10 py-3 px-6 z-30 shadow-2xl ${sidebarOpen ? 'lg:left-64' : ''}`}>
           <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
             
             <div className="flex items-center gap-3">
@@ -2462,6 +2416,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
               </div>
               <button
                 onClick={() => setShowPrModal(false)}
+                aria-label="Close PR preview"
                 className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition"
               >
                 <X className="w-4 h-4" />
@@ -2508,7 +2463,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                 </div>
                 <textarea
                   value={markdownPrSpec}
-                  onChange={(e) => {}}
+                  readOnly
                   className="w-full h-64 bg-slate-950 border border-white/10 rounded-xl p-4 font-mono text-xs text-slate-200 focus:outline-none focus:border-violet-500 leading-relaxed resize-none"
                 />
               </div>
@@ -2561,6 +2516,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
                 {connectStep === 'picking' && (
                   <button
                     onClick={() => setConnectStep('input')}
+                    aria-label="Back to repository input"
                     className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 mr-1 transition"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -2573,6 +2529,7 @@ ${auditFindings.length === 0 ? 'No automated audit findings detected.' : auditFi
               </div>
               <button
                 onClick={() => setShowConnectModal(false)}
+                aria-label="Close repository settings"
                 className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition"
               >
                 <X className="w-4 h-4" />
